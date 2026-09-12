@@ -1,0 +1,166 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+import hashlib
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from .db import Base, engine, ensure_schema, get_db, settings
+from .models import Order, OrderItem, Product, User
+from .schemas import LoginRequest, OrderCreate, OrderResponse, ProductCreate, ProductResponse, RegisterRequest, UserResponse
+
+
+Base.metadata.create_all(bind=engine)
+ensure_schema()
+app = FastAPI(title="FreshCart API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def get_order_or_404(db: Session, order_id: int) -> Order:
+    order = db.scalar(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
+def password_hash(password: str) -> str:
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+@app.post("/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower().strip()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = User(name=payload.name.strip(), email=email, phone=payload.phone.strip(), password_hash=password_hash(payload.password), role="customer")
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@app.post("/auth/login", response_model=UserResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower().strip()
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or user.password_hash != password_hash(payload.password):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return user
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/products", response_model=list[ProductResponse])
+def list_products(db: Session = Depends(get_db)):
+    return db.scalars(select(Product).order_by(Product.name)).all()
+
+
+@app.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
+    product = Product(**payload.model_dump())
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+@app.patch("/products/{product_id}", response_model=ProductResponse)
+def update_product(product_id: int, payload: ProductCreate, db: Session = Depends(get_db)):
+    product = db.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    for field, value in payload.model_dump().items():
+        setattr(product, field, value)
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+@app.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
+def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
+    product_ids = [item.product_id for item in payload.items]
+    products = db.scalars(
+        select(Product).where(Product.id.in_(product_ids)).with_for_update()
+    ).all()
+    products_by_id = {product.id: product for product in products}
+    if len(products_by_id) != len(set(product_ids)):
+        raise HTTPException(status_code=400, detail="One or more products do not exist")
+
+    total = Decimal("0")
+    order_items = []
+    for requested_item in payload.items:
+        product = products_by_id[requested_item.product_id]
+        if product.stock < requested_item.quantity:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Only {product.stock} of {product.name} available",
+            )
+        product.stock -= requested_item.quantity
+        total += Decimal(product.price) * requested_item.quantity
+        order_items.append(OrderItem(
+            product_id=product.id,
+            product_name=product.name,
+            unit_price=product.price,
+            quantity=requested_item.quantity,
+        ))
+
+    order = Order(
+        order_number=f"FC-{uuid4().hex[:8].upper()}",
+        customer_email=payload.customer_email.lower().strip(),
+        customer_name=payload.customer_name.strip(),
+        phone=payload.phone.strip(),
+        address=payload.address.strip(),
+        payment=payload.payment,
+        total=total,
+        items=order_items,
+    )
+    db.add(order)
+    db.commit()
+    return get_order_or_404(db, order.id)
+
+
+@app.get("/orders", response_model=list[OrderResponse])
+def list_orders(
+    customer_email: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    query = select(Order).options(selectinload(Order.items)).order_by(Order.created_at.desc())
+    if customer_email:
+        query = query.where(Order.customer_email == customer_email.lower().strip())
+    return db.scalars(query).all()
+
+
+@app.get("/customers/{customer_email}/orders", response_model=list[OrderResponse])
+def customer_history(customer_email: str, db: Session = Depends(get_db)):
+    query = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.customer_email == customer_email.lower().strip())
+        .order_by(Order.created_at.desc())
+    )
+    return db.scalars(query).all()
+
+
+@app.patch("/orders/{order_id}/bill", response_model=OrderResponse)
+def bill_order(order_id: int, db: Session = Depends(get_db)):
+    order = get_order_or_404(db, order_id)
+    if not order.bill_number:
+        order.bill_number = f"INV-{order.order_number}"
+        order.billed_at = datetime.now(timezone.utc)
+        order.status = "billed"
+        db.commit()
+    return get_order_or_404(db, order_id)

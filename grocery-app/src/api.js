@@ -1,0 +1,40 @@
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+async function request(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed: ${response.status}`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function normalizeOrder(order) {
+  return {
+    ...order,
+    orderNumber: order.order_number,
+    customerEmail: order.customer_email,
+    customerName: order.customer_name,
+    name: order.customer_name,
+    billedAt: order.billed_at,
+    billNumber: order.bill_number,
+    createdAt: order.created_at,
+    items: order.items.map((item) => ({ id: item.product_id, name: item.product_name, price: Number(item.unit_price), qty: item.quantity })),
+  };
+}
+
+export const api = {
+  login: (payload) => request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  register: (payload) => request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  products: () => request("/products"),
+  createProduct: (product) => request("/products", { method: "POST", body: JSON.stringify(product) }),
+  updateProduct: (id, product) => request(`/products/${id}`, { method: "PATCH", body: JSON.stringify(product) }),
+  orders: (email) => request(`/orders?customer_email=${encodeURIComponent(email)}`),
+  allOrders: () => request("/orders"),
+  createOrder: async (order) => normalizeOrder(await request("/orders", { method: "POST", body: JSON.stringify(order) })),
+  billOrder: async (id) => normalizeOrder(await request(`/orders/${id}/bill`, { method: "PATCH" })),
+  normalizeOrders: (orders) => orders.map(normalizeOrder),
+};
