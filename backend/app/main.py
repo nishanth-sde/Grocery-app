@@ -1,24 +1,25 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .db import Base, engine, ensure_schema, get_db, settings
-from .models import Order, OrderItem, Product, User
+from .models import Order, OrderItem, Product, User, UserSession
 from .schemas import LoginRequest, OrderCreate, OrderResponse, ProductCreate, ProductResponse, RegisterRequest, UserResponse
 
 
 Base.metadata.create_all(bind=engine)
 ensure_schema()
 app = FastAPI(title="FreshCart API", version="1.0.0")
+allowed_origins = list({settings.frontend_origin, "http://localhost:5173", "http://127.0.0.1:5173"})
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_origin],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -38,8 +39,31 @@ def password_hash(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_session(user: User, db: Session) -> str:
+    token = uuid4().hex + uuid4().hex
+    db.add(UserSession(user_id=user.id, token_hash=token_hash(token), expires_at=datetime.now(timezone.utc) + timedelta(days=7)))
+    db.commit()
+    return token
+
+
+def current_user(session_token: str | None, db: Session) -> User:
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session = db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(session_token)))
+    if not session or session.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Session expired")
+    user = db.get(User, session.user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
 @app.post("/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -47,16 +71,33 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
+    response.set_cookie("freshcart_session", create_session(user, db), httponly=True, samesite="lax", max_age=604800)
     return user
 
 
 @app.post("/auth/login", response_model=UserResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
     user = db.scalar(select(User).where(User.email == email))
     if not user or user.password_hash != password_hash(payload.password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    response.set_cookie("freshcart_session", create_session(user, db), httponly=True, samesite="lax", max_age=604800)
     return user
+
+
+@app.get("/auth/me", response_model=UserResponse)
+def me(freshcart_session: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    return current_user(freshcart_session, db)
+
+
+@app.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(response: Response, freshcart_session: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    if freshcart_session:
+        session = db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(freshcart_session)))
+        if session:
+            db.delete(session)
+            db.commit()
+    response.delete_cookie("freshcart_session")
 
 
 @app.get("/health")

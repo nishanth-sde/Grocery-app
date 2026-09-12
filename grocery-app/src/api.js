@@ -1,8 +1,9 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API_URL = import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:8000`;
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    credentials: "include",
     ...options,
   });
   if (!response.ok) {
@@ -29,6 +30,8 @@ function normalizeOrder(order) {
 export const api = {
   login: (payload) => request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   register: (payload) => request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  me: () => request("/auth/me"),
+  logout: () => request("/auth/logout", { method: "POST" }),
   products: () => request("/products"),
   createProduct: (product) => request("/products", { method: "POST", body: JSON.stringify(product) }),
   updateProduct: (id, product) => request(`/products/${id}`, { method: "PATCH", body: JSON.stringify(product) }),

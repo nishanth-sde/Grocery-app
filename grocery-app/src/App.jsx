@@ -14,6 +14,7 @@ import { api } from "./api";
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [authScreen, setAuthScreen] = useState("login");
   const [view, setView] = useState({ screen: "home" });
   const [products, setProducts] = useState([]);
@@ -21,6 +22,13 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api.me()
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setAuthChecking(false));
+  }, []);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -112,7 +120,8 @@ export default function App() {
     return null;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await api.logout().catch(() => {});
     setUser(null);
     setCart({});
     setView({ screen: "home" });
@@ -128,6 +137,8 @@ export default function App() {
     }
     return null;
   };
+
+  if (authChecking) return <div className="min-h-screen grid place-items-center text-sm text-gray-500">Checking session...</div>;
 
   if (!user && authScreen === "register") {
     return <Register onRegister={registerCustomer} onLoginClick={() => setAuthScreen("login")} />;
