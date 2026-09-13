@@ -8,7 +8,10 @@ async function request(path, options = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed: ${response.status}`);
+    const detail = Array.isArray(body.detail)
+      ? body.detail.map((item) => item.msg || String(item)).join("; ")
+      : body.detail;
+    throw new Error(detail || `Request failed: ${response.status}`);
   }
   return response.status === 204 ? null : response.json();
 }
@@ -33,8 +36,13 @@ export const api = {
   me: () => request("/auth/me"),
   logout: () => request("/auth/logout", { method: "POST" }),
   products: () => request("/products"),
+  categories: () => request("/categories"),
+  createCategory: (category) => request("/categories", { method: "POST", body: JSON.stringify(category) }),
+  updateCategory: (id, category) => request(`/categories/${id}`, { method: "PATCH", body: JSON.stringify(category) }),
+  deleteCategory: (id) => request(`/categories/${id}`, { method: "DELETE" }),
   createProduct: (product) => request("/products", { method: "POST", body: JSON.stringify(product) }),
   updateProduct: (id, product) => request(`/products/${id}`, { method: "PATCH", body: JSON.stringify(product) }),
+  deleteProduct: (id) => request(`/products/${id}`, { method: "DELETE" }),
   orders: (email) => request(`/orders?customer_email=${encodeURIComponent(email)}`),
   allOrders: () => request("/orders"),
   createOrder: async (order) => normalizeOrder(await request("/orders", { method: "POST", body: JSON.stringify(order) })),

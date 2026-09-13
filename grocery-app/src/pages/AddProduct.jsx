@@ -12,8 +12,9 @@ const EMPTY_FORM = {
   emoji: "🛒",
 };
 
-export default function AddProduct({ onAdd, onSave, product, onBack, cartCount, onCartClick, user, onLogout }) {
-  const [form, setForm] = useState(product ? { ...product, price: String(product.price), mrp: String(product.mrp), stock: String(product.stock) } : EMPTY_FORM);
+export default function AddProduct({ onAdd, onSave, product, categories = [], onBack, cartCount, onCartClick, user, onLogout }) {
+  const categoryOptions = categories.length > 0 ? categories : CATEGORIES;
+  const [form, setForm] = useState(product ? { ...product, price: String(product.price), mrp: String(product.mrp), stock: String(product.stock) } : { ...EMPTY_FORM, category: categoryOptions[0].id });
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
@@ -137,7 +138,7 @@ export default function AddProduct({ onAdd, onSave, product, onBack, cartCount, 
             onChange={setField("category")}
             className="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500 bg-white"
           >
-            {CATEGORIES.map((c) => (
+            {categoryOptions.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>

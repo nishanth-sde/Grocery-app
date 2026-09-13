@@ -18,6 +18,7 @@ export default function App() {
   const [authScreen, setAuthScreen] = useState("login");
   const [view, setView] = useState({ screen: "home" });
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [cart, setCart] = useState({}); // { [productId]: qty }
   const [cartOpen, setCartOpen] = useState(false);
   const [orders, setOrders] = useState([]);
@@ -34,9 +35,9 @@ export default function App() {
     if (!user) return undefined;
     let active = true;
     setLoading(true);
-    Promise.all([api.products(), user.role === "admin" ? api.allOrders() : api.orders(user.email)])
-      .then(([loadedProducts, loadedOrders]) => {
-        if (active) { setProducts(loadedProducts); setOrders(api.normalizeOrders(loadedOrders)); }
+    Promise.all([api.products(), api.categories(), user.role === "admin" ? api.allOrders() : api.orders(user.email)])
+      .then(([loadedProducts, loadedCategories, loadedOrders]) => {
+        if (active) { setProducts(loadedProducts); setCategories(loadedCategories); setOrders(api.normalizeOrders(loadedOrders)); }
       })
       .catch((error) => console.error(error))
       .finally(() => active && setLoading(false));
@@ -51,6 +52,26 @@ export default function App() {
   const updateProduct = async (product) => {
     const updated = await api.updateProduct(product.id, product);
     setProducts((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+  };
+
+  const deleteProduct = async (productId) => {
+    await api.deleteProduct(productId);
+    setProducts((prev) => prev.filter((product) => product.id !== productId));
+  };
+
+  const addCategory = async (category) => {
+    const created = await api.createCategory(category);
+    setCategories((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+  };
+
+  const updateCategory = async (id, category) => {
+    const updated = await api.updateCategory(id, category);
+    setCategories((prev) => prev.map((item) => item.id === id ? updated : item));
+  };
+
+  const deleteCategory = async (id) => {
+    await api.deleteCategory(id);
+    setCategories((prev) => prev.filter((category) => category.id !== id));
   };
 
   const addToCart = (product) =>
@@ -159,6 +180,7 @@ export default function App() {
           onCartClick={() => setCartOpen(true)}
           cartCount={cartCount}
           products={products}
+          categories={categories}
           onAddProductClick={user.role === "admin" ? () => setView({ screen: "addProduct" }) : undefined}
           onOrdersClick={() => setView({ screen: "orders" })}
           onAdminClick={user.role === "admin" ? () => setView({ screen: "admin" }) : undefined}
@@ -177,6 +199,7 @@ export default function App() {
           onCartClick={() => setCartOpen(true)}
           cartCount={cartCount}
           products={products}
+          categories={categories}
           onOrdersClick={() => setView({ screen: "orders" })}
           onAdminClick={user.role === "admin" ? () => setView({ screen: "admin" }) : undefined}
           onLogout={logout}
@@ -187,6 +210,7 @@ export default function App() {
       {view.screen === "addProduct" && user.role === "admin" && (
         <AddProduct
           onAdd={addProduct}
+          categories={categories}
           onBack={() => setView({ screen: "home" })}
           cartCount={cartCount}
           onCartClick={() => setCartOpen(true)}
@@ -198,6 +222,7 @@ export default function App() {
       {view.screen === "editProduct" && user.role === "admin" && (
         <AddProduct
           product={view.product}
+          categories={categories}
           onSave={updateProduct}
           onBack={() => setView({ screen: "admin" })}
           cartCount={cartCount}
@@ -250,8 +275,13 @@ export default function App() {
       {view.screen === "adminProducts" && user.role === "admin" && (
         <AdminProducts
           products={products}
+          categories={categories}
           onBack={() => setView({ screen: "admin" })}
           onEditProduct={(product) => setView({ screen: "editProduct", product })}
+          onDeleteProduct={deleteProduct}
+          onAddCategory={addCategory}
+          onUpdateCategory={updateCategory}
+          onDeleteCategory={deleteCategory}
           onAddProduct={() => setView({ screen: "addProduct" })}
           onBillingClick={() => setView({ screen: "admin" })}
           onHistoryClick={() => setView({ screen: "adminHistory" })}

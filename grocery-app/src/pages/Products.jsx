@@ -3,8 +3,8 @@ import TopBar from "../components/TopBar";
 import ProductCard from "../components/ProductCard";
 import { CATEGORIES } from "../data/products";
 
-export default function Products({ categoryId, onBack, cart, onAdd, onRemove, onCartClick, cartCount, products, onOrdersClick, onAdminClick, user, onLogout }) {
-  const category = CATEGORIES.find((c) => c.id === categoryId);
+export default function Products({ categoryId, onBack, cart, onAdd, onRemove, onCartClick, cartCount, products, categories = CATEGORIES, onOrdersClick, onAdminClick, user, onLogout }) {
+  const category = categories.find((c) => c.id === categoryId);
   const items = useMemo(() => products.filter((p) => p.category === categoryId), [categoryId, products]);
 
   return (

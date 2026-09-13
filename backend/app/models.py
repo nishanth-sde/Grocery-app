@@ -20,6 +20,14 @@ class Product(Base):
     stock: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    emoji: Mapped[str] = mapped_column(String(10), default="🛒", nullable=False)
+
+
 class User(Base):
     __tablename__ = "users"
 

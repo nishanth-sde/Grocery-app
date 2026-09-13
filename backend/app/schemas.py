@@ -19,6 +19,16 @@ class ProductResponse(ProductCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CategoryCreate(BaseModel):
+    id: str = Field(min_length=1, max_length=50, pattern=r"^[a-z0-9-]+$")
+    name: str = Field(min_length=1, max_length=100)
+    emoji: str = "🛒"
+
+
+class CategoryResponse(CategoryCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=255)

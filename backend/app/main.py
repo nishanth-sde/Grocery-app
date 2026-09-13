@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .db import Base, engine, ensure_schema, get_db, settings
-from .models import Order, OrderItem, Product, User, UserSession
-from .schemas import LoginRequest, OrderCreate, OrderResponse, ProductCreate, ProductResponse, RegisterRequest, UserResponse
+from .models import Category, Order, OrderItem, Product, User, UserSession
+from .schemas import CategoryCreate, CategoryResponse, LoginRequest, OrderCreate, OrderResponse, ProductCreate, ProductResponse, RegisterRequest, UserResponse
 
 
 Base.metadata.create_all(bind=engine)
@@ -62,6 +62,13 @@ def current_user(session_token: str | None, db: Session) -> User:
     return user
 
 
+def require_admin(session_token: str | None, db: Session) -> User:
+    user = current_user(session_token, db)
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
 @app.post("/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
@@ -110,6 +117,51 @@ def list_products(db: Session = Depends(get_db)):
     return db.scalars(select(Product).order_by(Product.name)).all()
 
 
+@app.get("/categories", response_model=list[CategoryResponse])
+def list_categories(db: Session = Depends(get_db)):
+    return db.scalars(select(Category).order_by(Category.name)).all()
+
+
+@app.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
+def create_category(payload: CategoryCreate, freshcart_session: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    require_admin(freshcart_session, db)
+    if db.get(Category, payload.id):
+        raise HTTPException(status_code=409, detail="Category ID already exists")
+    category = Category(**payload.model_dump())
+    db.add(category)
+    db.commit()
+    db.refresh(category)
+    return category
+
+
+@app.patch("/categories/{category_id}", response_model=CategoryResponse)
+def update_category(category_id: str, payload: CategoryCreate, freshcart_session: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    require_admin(freshcart_session, db)
+    category = db.get(Category, category_id)
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+    if payload.id != category_id and db.get(Category, payload.id):
+        raise HTTPException(status_code=409, detail="Category ID already exists")
+    category.id = payload.id
+    category.name = payload.name
+    category.emoji = payload.emoji
+    db.commit()
+    db.refresh(category)
+    return category
+
+
+@app.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_category(category_id: str, freshcart_session: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    require_admin(freshcart_session, db)
+    category = db.get(Category, category_id)
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+    if db.scalar(select(Product.id).where(Product.category == category_id)):
+        raise HTTPException(status_code=409, detail="Move or delete products in this category first")
+    db.delete(category)
+    db.commit()
+
+
 @app.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
     product = Product(**payload.model_dump())
@@ -129,6 +181,22 @@ def update_product(product_id: int, payload: ProductCreate, db: Session = Depend
     db.commit()
     db.refresh(product)
     return product
+
+
+@app.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_product(
+    product_id: int,
+    freshcart_session: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
+    require_admin(freshcart_session, db)
+    product = db.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if db.scalar(select(OrderItem.id).where(OrderItem.product_id == product_id)):
+        raise HTTPException(status_code=409, detail="This product is used in order history and cannot be deleted")
+    db.delete(product)
+    db.commit()
 
 
 @app.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)

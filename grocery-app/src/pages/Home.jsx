@@ -4,7 +4,7 @@ import TopBar from "../components/TopBar";
 import ProductCard from "../components/ProductCard";
 import { CATEGORIES, PRODUCTS } from "../data/products";
 
-export default function Home({ onSelectCategory, cart, onAdd, onRemove, onCartClick, cartCount, onAddProductClick, onOrdersClick, onAdminClick, products, user, onLogout }) {
+export default function Home({ onSelectCategory, cart, onAdd, onRemove, onCartClick, cartCount, onAddProductClick, onOrdersClick, onAdminClick, products, categories = CATEGORIES, user, onLogout }) {
   return (
     <div>
       <TopBar onCartClick={onCartClick} cartCount={cartCount} onAddClick={onAddProductClick} onOrdersClick={onOrdersClick} onAdminClick={onAdminClick} user={user} onLogout={onLogout}/>
@@ -27,7 +27,7 @@ export default function Home({ onSelectCategory, cart, onAdd, onRemove, onCartCl
       <div className="max-w-5xl mx-auto px-4 py-4">
         <h2 className="text-sm font-semibold text-gray-500 mb-3">Shop by category</h2>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-          {CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <button
               key={c.id}
               onClick={() => onSelectCategory(c.id)}

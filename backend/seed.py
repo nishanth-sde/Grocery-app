@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.db import Base, SessionLocal, engine, ensure_schema
-from app.models import Product
+from app.models import Category, Product
 from app.models import User
 import hashlib
 
@@ -23,12 +23,24 @@ PRODUCTS = [
     (15, "Toothpaste", "150 g", 55, 60, "personal", "🪥"),
 ]
 
+CATEGORIES = [
+    ("fruits", "Fruits & Vegetables", "🥦"),
+    ("dairy", "Dairy & Eggs", "🥚"),
+    ("snacks", "Snacks & Munchies", "🍟"),
+    ("drinks", "Cold Drinks & Juices", "🥤"),
+    ("bakery", "Bakery & Biscuits", "🍞"),
+    ("personal", "Personal Care", "🧴"),
+]
+
 
 Base.metadata.create_all(bind=engine)
 ensure_schema()
 with SessionLocal() as db:
     if db.scalar(select(User).where(User.email == "admin@freshcart.com")) is None:
         db.add(User(name="FreshCart Admin", email="admin@freshcart.com", phone="0000000000", password_hash=hashlib.sha256(b"admin123").hexdigest(), role="admin"))
+    for category_id, name, emoji in CATEGORIES:
+        if db.get(Category, category_id) is None:
+            db.add(Category(id=category_id, name=name, emoji=emoji))
     for product_id, name, unit, price, mrp, category, emoji in PRODUCTS:
         product = db.scalar(select(Product).where(Product.id == product_id))
         if product is None:
